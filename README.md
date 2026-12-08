@@ -30,7 +30,7 @@ Repositories under a different owner use that owner's defaults. The shared confi
 
 `labels/base.yml` is synchronized by `.github/workflows/sync-labels.yaml`. Pull requests preview changes using the read-only workflow token; merges to `main` apply them. Manual runs are also supported. Extra repository labels are preserved.
 
-The target list covers all 27 active personal Python packages, the package template, Home Assistant Glow, github-config and this repository. New repositories must be added to the list and token access before removing their local label sync. Retired packages and repositories under other owners are excluded.
+The target list covers all 27 active personal Python packages, the package template, Home Assistant Glow, github-config and this repository. New repositories must be added to the list and token access before removing their local label sync. RoadSum uses the same blueprint in a separate private-repository step: same-repository PRs preview with `LABEL_SYNC_TOKEN`, while fork PRs skip that step. The token must also have Issues read/write access to `klaasnicolaas/roadsum`. Retired packages and repositories under other owners are excluded.
 
 For synchronization, add the `LABEL_SYNC_TOKEN` Actions secret here: a fine-grained token with Issues read/write access to every listed target repository. The built-in workflow token cannot update other repositories. Extend token access when adding a target. Previews can read labels from these public repositories without that secret.
 

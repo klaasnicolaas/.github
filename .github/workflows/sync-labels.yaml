@@ -70,3 +70,14 @@ jobs:
             klaasnicolaas/python-zurich
           mode: ${{ github.event_name == 'pull_request' && 'preview' || 'sync' }}
           prune: false
+      - name: Preview or synchronize private RoadSum labels
+        # The read-only workflow token cannot read another private repository.
+        # Never expose the cross-repository token to pull requests from forks.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: klaasnicolaas/action-label-blueprint@90f2ea1ff380df2e6c1c83f39797998f54cc97ab # v1.1.0
+        with:
+          github-token: ${{ secrets.LABEL_SYNC_TOKEN }}
+          labels-file: labels/base.yml
+          repositories: klaasnicolaas/roadsum
+          mode: ${{ github.event_name == 'pull_request' && 'preview' || 'sync' }}
+          prune: false
