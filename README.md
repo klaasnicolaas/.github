@@ -28,11 +28,11 @@ Repositories under a different owner use that owner's defaults. The shared confi
 
 ## Labels
 
-`labels/base.yml` is synchronized by `.github/workflows/sync-labels.yaml`. Pull requests preview changes using the read-only workflow token; merges to `main` apply them. Manual runs are also supported. Extra repository labels are preserved.
+`labels/base.yml` is synchronized by `.github/workflows/sync-labels.yaml`. Same-repository pull requests preview changes using `LABEL_SYNC_TOKEN`; merges to `main` apply them. Pull requests from forks skip label previews because the cross-repository secret is unavailable. Manual runs are also supported. Extra repository labels are preserved.
 
-The target list covers all 27 active personal Python packages, the package template, Home Assistant Glow, github-config and this repository. New repositories must be added to the list and token access before removing their local label sync. Retired packages and repositories under other owners are excluded.
+The target list covers all 27 active personal Python packages, the package template, Home Assistant Glow, github-config, RoadSum and this repository. New repositories must be added to the list and token access before removing their local label sync. Retired packages and repositories under other owners are excluded.
 
-For synchronization, add the `LABEL_SYNC_TOKEN` Actions secret here: a fine-grained token with Issues read/write access to every listed target repository. The built-in workflow token cannot update other repositories. Extend token access when adding a target. Previews can read labels from these public repositories without that secret.
+For synchronization, add the `LABEL_SYNC_TOKEN` Actions secret here: a fine-grained token with Issues read/write access to every listed target repository. The built-in workflow token cannot update other repositories. Extend token access when adding a target. Previews use the same token so they can also read labels from private targets such as RoadSum. The owner confirmed the secret is already configured.
 
 ## Renovate
 
