@@ -24,7 +24,7 @@ _extends: klaasnicolaas/.github
 name-template: "service-v$RESOLVED_VERSION"
 ```
 
-Repositories under a different owner use that owner's defaults. Release Drafter v8 uses `pr-template` for pull requests. A temporary replacer keeps v7.11.0 entries in the same order (`- #number title @author`). Remove the replacer once all consumers, including repositories that extend this configuration, use v8.
+Repositories under a different owner use that owner's defaults. The shared configuration requires Release Drafter v8.
 
 ## Labels
 
