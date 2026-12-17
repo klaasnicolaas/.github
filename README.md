@@ -24,7 +24,7 @@ _extends: klaasnicolaas/.github
 name-template: "service-v$RESOLVED_VERSION"
 ```
 
-Repositories under a different owner use that owner's defaults. The shared configuration uses Release Drafter v7.7.0's current syntax.
+Repositories under a different owner use that owner's defaults. The shared configuration requires Release Drafter v8.
 
 ## Labels
 
