@@ -1,7 +1,11 @@
 ---
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
-change-template: "- #$NUMBER $TITLE @$AUTHOR"
+pr-template: "- $CHANGE_REFERENCE $CHANGE_TITLE @$CHANGE_AUTHOR"
+# v7 ignores pr-template. Reorder its default entries until all consumers use v8.
+replacers:
+  - search: '/^\* (.+) \(#(\d+)\) (.+)$/gm'
+    replace: '- #$2 $1 $3'
 sort-direction: ascending
 
 categories:
