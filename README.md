@@ -30,7 +30,7 @@ Repositories under a different owner use that owner's defaults. The shared confi
 
 `labels/base.yml` is synchronized by `.github/workflows/sync-labels.yaml`. Same-repository pull requests preview changes using `LABEL_SYNC_TOKEN`; merges to `main` apply them. Pull requests from forks skip label previews because the cross-repository secret is unavailable. Manual runs are also supported. Extra repository labels are preserved.
 
-The target list covers all 27 active personal Python packages, the package template, Home Assistant Glow, github-config, RoadSum, Plan the Fam and this repository. New repositories must be added to the list and token access before removing their local label sync. Retired packages and repositories under other owners are excluded.
+The target list covers all 27 active personal Python packages, the package template, Home Assistant Glow, RoadSum, Plan the Fam and this repository. New repositories must be added to the list and token access before removing their local label sync. Retired packages and repositories under other owners are excluded.
 
 For synchronization, add the `LABEL_SYNC_TOKEN` Actions secret here: a fine-grained token with Issues read/write access to every listed target repository. The built-in workflow token cannot update other repositories. Extend token access when adding a target. Previews use the same token so they can also read labels from private targets such as RoadSum. The owner confirmed the secret is already configured.
 
@@ -45,7 +45,7 @@ Python packages retain only this `.github/renovate.json`, plus any repository-sp
 }
 ```
 
-`renovate-base.json` contains common scheduling, dashboard and GitHub Actions policy. `renovate-python.json` extends it with Python dependency rules. Glow extends the base and keeps its npm-specific rule locally; github-config keeps its custom manager paths. The Python preset remains backward-compatible for existing consumers; `.github/renovate.json` maintains this repository's own action dependencies. CI runs the official Renovate validator.
+`renovate-base.json` contains common scheduling, dashboard and GitHub Actions policy. `renovate-python.json` extends it with Python dependency rules. Glow extends the base and keeps its npm-specific rule locally. The Python preset remains backward-compatible for existing consumers; `.github/renovate.json` maintains this repository's own action dependencies. CI runs the official Renovate validator.
 
 ## Migration
 
@@ -53,4 +53,4 @@ The initial release/label pilot is merged: central defaults #1, github-config #4
 
 New packages generated from the template need to be added to the central label target list. Other owners should configure their own central defaults and label synchronization. Workflows, licenses, tests and package metadata remain local.
 
-For the remaining legacy files, see the [github-config inventory and migration plan](docs/github-config-migration.md).
+For historical context, see the [github-config inventory and migration plan](docs/github-config-migration.md).

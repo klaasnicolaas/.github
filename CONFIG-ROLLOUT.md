@@ -4,7 +4,7 @@
 
 Workflows remain local. Shared Release Drafter and Renovate configuration lives in klaasnicolaas/.github; central label synchronization is the explicit exception. All 31 label targets were successfully synchronized in [run 34056657321](https://github.com/klaasnicolaas/.github/actions/runs/34056657321).
 
-Merge order: [central defaults #7](https://github.com/klaasnicolaas/.github/pull/7), then [legacy sync exclusions #445](https://github.com/klaasnicolaas/github-config/pull/445), then the consumer PRs below. Glow targets develop and retains its unprefixed release tags, npm policy and hardware forms. Local issue forms/Discussions links remain. NIPKaart keeps its own ownership and existing sync until its .github is ready. github-config is not ready for archival: remaining local tooling/workflow sources and NIPKaart mappings still have consumers.
+Merge order: [central defaults #7](https://github.com/klaasnicolaas/.github/pull/7), then [legacy sync exclusions #445](https://github.com/klaasnicolaas/github-config/pull/445), then the consumer PRs below. Glow targets develop and retains its unprefixed release tags, npm policy and hardware forms. Local issue forms/Discussions links remain. See [NIPKaart defaults](https://github.com/NIPKaart/.github) for collector configuration and [#448](https://github.com/klaasnicolaas/github-config/issues/448) for retirement status.
 
 These are proposed changes, not completed default-branch maintenance. All existing completion fields are preserved. Gridnet and the template already use shared defaults. Central PRs #1–4 and #6, legacy #443–444, Gridnet #1309–1310, template #578–580 and Glow #1040 are merged. Reusable-workflow PR #5 remains closed without merging.
 
