@@ -47,7 +47,7 @@ class DashboardTest(unittest.TestCase):
     @patch.object(d, "write")
     @patch.object(d.audit, "get")
     @patch.object(d, "collect")
-    @patch.object(d, "tracking", return_value={})
+    @patch.object(d.activity, "tracking", return_value="No open maintenance epics.")
     def test_publish_scope(self, tracking, collect, get, write):
         issue = dict(id=7215560527, state="open", body=d.MARKER + "null -->")
         get.return_value = json.dumps(issue)
@@ -82,13 +82,12 @@ class DashboardTest(unittest.TestCase):
             old,
             {name: set(items) for name, items in old.items()},
             "run",
-            {43: "0/4 complete", 38: "Completed"},
+            "### Recently completed",
         )
         self.assertFalse(alert)
         self.assertIn("2 recommended improvements", body)
         self.assertIn("Test workflows** · 2 affected", body)
         self.assertIn("PR labels** · 1 affected", body)
-        self.assertIn("issues/43", body)
         self.assertIn("Recently completed", body)
         self.assertIn("compact pytest output in 1", body)
         self.assertIn("a/blob/HEAD/.github/workflows/tests.yaml", body)
@@ -113,7 +112,7 @@ class DashboardTest(unittest.TestCase):
         body, alert = d.render(
             old, {"a": {"changed tests.yaml permissions verbosity"}, "b": None}, "run"
         )
-        self.assertIn("2 urgent issues", body)
+        self.assertIn("Audit incomplete", body)
         self.assertIn("permissions", alert)
         self.assertIn(d.UNKNOWN, alert)
         self.assertNotIn("verbosity", alert)
@@ -129,17 +128,6 @@ class DashboardTest(unittest.TestCase):
                 "tests.yaml", workflow({scope: "read"}), workflow({}), "other/client"
             )
             self.assertEqual(kinds, {kind})
-
-    @patch.object(d.audit, "get")
-    def test_progress_uses_only_public_counts_and_handles_outages(self, get):
-        get.side_effect = [
-            json.dumps({"state": "open", "body": "- [x] @somebody\n- [ ] second"}),
-            ValueError(),
-            json.dumps({"state": "closed", "state_reason": "completed", "body": ""}),
-        ]
-        self.assertEqual(
-            d.tracking(), {43: "1/2 complete", 41: "Status unavailable", 38: "Completed"}
-        )
 
     def test_partial_fix_does_not_repeat_alert(self):
         old = {"a": ["changed tests.yaml configuration scripts verbosity"]}

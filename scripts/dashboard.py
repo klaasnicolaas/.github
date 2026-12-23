@@ -6,9 +6,11 @@ import os
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
-from scripts import audit
+from scripts import activity, audit
+from scripts.activity import ROOT
 
 LIST = Path(__file__).with_name("packages.txt")
 ISSUE = "repos/klaasnicolaas/.github/issues/30"
@@ -42,7 +44,7 @@ def inventory():
     return [repo.split("/")[1] for repo in repos]
 
 
-def collect(names):
+def collect(names, titles=None):
     if not public(audit.TEMPLATE):
         raise ValueError("Template unavailable")
     url, reference = audit.snapshot(audit.TEMPLATE)
@@ -61,7 +63,11 @@ def collect(names):
                 _, partial = audit.describe(repo, link, files, reference, url, defaults, findings)
                 if partial:
                     return None
-            findings.update(f"PR {int(p['number'])}" for p in audit.update_pulls(repo))
+            for pull in audit.update_pulls(repo):
+                value = f"PR {int(pull['number'])}"
+                findings.add(value)
+                if titles is not None:
+                    titles[name, value] = activity.title(pull.get("title", ""))
         except audit.ERRORS:
             return None
         return findings
@@ -87,31 +93,6 @@ def previous(body):
 LABELS = "changed pr-labels.yaml extra read access"
 TESTS = "changed tests.yaml extra read access"
 VERBOSE = "changed tests.yaml verbosity"
-EPICS = {
-    43: "Reduce workflow permissions",
-    41: "Redesign the maintenance dashboard",
-    38: "Recognize reviewed workflow variants",
-}
-ROOT = "https://github.com/klaasnicolaas/.github"
-
-
-def tracking():
-    """Only print curated titles and numeric progress from public issues."""
-    result = {}
-    for number in EPICS:
-        try:
-            issue = json.loads(audit.get(f"repos/klaasnicolaas/.github/issues/{number}"))
-            checks = re.findall(r"^- \[([ xX])\]", issue["body"], re.M)
-            done = sum(x != " " for x in checks)
-            state = "Open"
-            if issue["state"] == "closed":
-                state = "Completed" if issue.get("state_reason") == "completed" else "Closed"
-            elif checks:
-                state = f"{done}/{len(checks)} complete"
-            result[number] = state
-        except audit.ERRORS:
-            result[number] = "Status unavailable"
-    return result
 
 
 def topics(values):
@@ -180,7 +161,7 @@ def groups(rows):
     result = {}
     for name, items in rows.items():
         for value in sorted(items):
-            key = "Template update PRs" if value.startswith("PR ") else value
+            key = "Update PRs" if value.startswith("PR ") else value
             result.setdefault(key, []).append(link(name, value))
     return result
 
@@ -210,7 +191,7 @@ def remaining(label, previous):
     )
 
 
-def render(old, current, run, progress=None):
+def render(old, current, run, progress=None, titles=None):
     state, active, new, resolved = {}, {}, {}, {}
     for name, values in current.items():
         prior = set((old or {}).get(name, []))
@@ -232,24 +213,38 @@ def render(old, current, run, progress=None):
     count = len(current) - int(TEMPLATE in current)
     all_groups = groups(active)
     accepted = all_groups.pop(VERBOSE, [])
-    pulls = all_groups.pop("Template update PRs", [])
+    pulls = all_groups.pop("Update PRs", [])
     added = groups(new)
     cleared = groups(resolved)
     for k in (added, cleared):
         k.pop(VERBOSE, None)
-        k.pop("Template update PRs", None)
+        k.pop("Update PRs", None)
     high = [k for k in all_groups if audit.comparison.priority(k) == "High"]
     review = sorted(all_groups.keys() - set(high))
-    intro = f"[Latest run]({run}) · {count} packages and the template · {missing} unavailable · [Audit guide]({ROOT}/blob/main/docs/maintenance-audit.md)"
-    if all_groups:
-        headline = f"{len(high)} urgent issues · {len(review)} recommended improvements"
+    if missing:
+        headline = "Audit incomplete"
+    elif high:
+        headline = f"{len(high)} urgent " + ("issue" if len(high) == 1 else "issues")
+    elif review:
+        headline = f"{len(review)} recommended " + (
+            "improvement" if len(review) == 1 else "improvements"
+        )
     elif pulls:
-        headline = "Review pending template updates"
+        headline = "Review pending updates"
     else:
         headline = "Everything is up to date"
-    parts = [f"## {headline}", intro]
+    checked = count - sum(v is None for n, v in current.items() if n != TEMPLATE)
+    stamp = datetime.now(activity.LOCAL).strftime("%d %b %Y · %H:%M %Z")
+    template = "Unavailable" if current.get(TEMPLATE) is None else "Checked"
+    parts = [
+        f"## {headline}",
+        f"[Last audit]({run}) · {stamp} · [Audit guide]({ROOT}/blob/main/docs/maintenance-audit.md)",
+        "| Packages checked | Template | Urgent | Improvements | Update PRs |\n"
+        "| ---: | --- | ---: | ---: | ---: |\n"
+        f"| {checked}/{count} | {template} | {len(high)} | {len(review)} | {len(pulls)} |",
+    ]
     if missing:
-        parts.append("Some data is unavailable. Counts include the last known results.")
+        parts.append(f"**{missing} unavailable.** Counts include the last known results.")
     if old is None:
         parts.append("Initial baseline recorded.")
     elif added or cleared:
@@ -266,31 +261,30 @@ def render(old, current, run, progress=None):
         for key in keys:
             label, advice = recommendation(key)
             links = all_groups[key]
-            tracked = ""
-            if key in (LABELS, TESTS) and progress and 43 in progress:
-                tracked = f" · [#43]({ROOT}/issues/43) · {progress[43]}"
-                if progress[43] in ("Completed", "Closed"):
-                    tracked += " · Recheck remaining access"
-            lines = [f"**{label}** · {len(links)} affected{tracked}", advice]
+            lines = [f"**{label}** · {len(links)} affected", advice]
             if key in added:
                 lines.append(details(f"New in {len(added[key])} repositories", added[key]))
             lines.append(details("Affected repositories", links))
             parts.append("\n\n".join(lines))
+    if pulls:
+        rows = []
+        for name, entries in active.items():
+            for value in sorted(entries):
+                if value.startswith("PR "):
+                    description = (titles or {}).get((name, value)) or "Review update"
+                    rows.append(f"- {link(name, value)} · {description}")
+        parts.append("### Update PRs\n\n" + "\n".join(rows[:5]))
+        if len(rows) > 5:
+            parts.append(
+                f"<details><summary>More updates ({len(rows) - 5})</summary>\n\n"
+                + "\n".join(rows[5:])
+                + "\n\n</details>"
+            )
+    parts.append(activity.section(progress or "Epic activity unavailable."))
     if cleared:
         parts.append("### Resolved since last run")
         for key, links in sorted(cleared.items()):
             parts.append(details(f"{recommendation(key)[0]} · {len(links)}", links))
-    if progress:
-        for completed, title in ((False, "Open maintenance"), (True, "Recently completed")):
-            rows = [
-                f"- [{EPICS[n]} #{n}]({ROOT}/issues/{n}) · {status}"
-                for n, status in progress.items()
-                if (status == "Completed") == completed and status != "Closed"
-            ]
-            if rows:
-                parts.append(f"### {title}\n\n" + "\n".join(rows))
-    if pulls:
-        parts.append("### Template update PRs\n\n" + ", ".join(pulls))
     if accepted:
         parts.append(
             details(
@@ -298,6 +292,9 @@ def render(old, current, run, progress=None):
                 accepted,
             )
         )
+    parts.append(
+        f"[Run audit]({ROOT}/actions/workflows/maintenance-audit.yaml) · [Template](https://github.com/{audit.TEMPLATE}) · [Package inventory]({ROOT}/blob/main/scripts/packages.txt)"
+    )
     parts.append(MARKER + json.dumps(state, separators=(",", ":")) + " -->")
     body = "\n\n".join(parts)
     if len(body) > 65000:
@@ -318,10 +315,17 @@ def write(method, path, body):
     )
 
 
+def publish_body(issue, body):
+    if json.loads(audit.get(ISSUE))["body"] != issue["body"]:
+        raise ValueError("Dashboard changed during audit")
+    write("PATCH", ISSUE, body)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--inventory", action="store_true")
+    mode.add_argument("--refresh-activity", action="store_true")
     mode.add_argument("--publish", action="store_true")
     args = parser.parse_args()
     if args.inventory:
@@ -332,8 +336,16 @@ def main():
     if issue["id"] != 7215560527 or issue["state"] != "open":
         raise ValueError("Expected the open dashboard issue")
     old = previous(issue["body"].strip())
+    if args.refresh_activity:
+        body = activity.refresh(issue["body"], activity.tracking())
+        if len(body) > 65000:
+            raise ValueError("Dashboard too large")
+        if body != issue["body"]:
+            publish_body(issue, body)
+        return
+    titles = {}
     try:
-        current = collect(names)
+        current = collect(names, titles)
     except audit.ERRORS:
         current = dict.fromkeys(names)
     run = "https://github.com/klaasnicolaas/.github/actions/runs/" + os.getenv(
@@ -344,15 +356,17 @@ def main():
         if any(values is None for values in current.values()):
             raise ValueError("Incomplete migration. Retaining previous dashboard.")
         old = None
-    body, added = render(old, current, run, tracking())
+    try:
+        progress = activity.tracking()
+    except audit.ERRORS:
+        progress = None
+    body, added = render(old, current, run, progress, titles)
     if not args.publish:
         print(body)
         return
     if old is None and any(v is None for v in current.values()):
         raise ValueError("Incomplete first baseline")
-    if json.loads(audit.get(ISSUE))["body"] != issue["body"]:
-        raise ValueError("Dashboard changed during audit")
-    write("PATCH", ISSUE, body)
+    publish_body(issue, body)
     if added:
         write("POST", ISSUE + "/comments", f"[Audit run]({run})\n\n{added}")
 
