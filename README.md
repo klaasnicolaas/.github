@@ -57,6 +57,6 @@ For historical context, see the [github-config inventory and migration plan](doc
 
 ## Python package maintenance
 
-Run the [read-only audit](docs/maintenance-audit.md) to compare active packages with the template and check pending Renovate PRs. Track approved changes with [maintenance issues](docs/maintenance-issues.md).
+Run the [read-only audit](docs/maintenance-audit.md) to compare active packages with the template and check pending dependency updates. Track approved changes with [maintenance issues](docs/maintenance-issues.md).
 
 [Weekly dashboard](https://github.com/klaasnicolaas/.github/issues/30) · [Run the audit](https://github.com/klaasnicolaas/.github/actions/workflows/maintenance-audit.yaml)

@@ -23,7 +23,7 @@ REPO = "klaasnicolaas/python-gridnet"
 CARD = {"item kind": "Repository", "lifecycle": "Active", "repository name": REPO}
 FILES = {
     ".python-version": "3.15",
-    audit.TESTS: 'jobs:\n  python: ["3.13", "3.14", "3.15"]',
+    audit.TESTS: 'jobs:\n  pytest:\n    strategy:\n      matrix:\n        python: ["3.13", "3.14", "3.15"]',
     "pyproject.toml": """[project]
 requires-python = ">=3.13"
 dependencies = ["aiohttp>=3.10.5", "yarl>=1.9.3"]
@@ -121,18 +121,20 @@ class AuditTest(unittest.TestCase):
     def test_pull_failure_keeps_package_results(self):
         code, report = self.run_report()
         self.assertEqual(code, 1)
-        self.assertIn("Open Renovate: unavailable", report)
+        self.assertIn("Open update PRs: unavailable", report)
         self.assertIn("coverage 90%", report)
 
     def test_invalid_metadata_is_not_drift(self):
         code, report = self.run_report({**FILES, "pyproject.toml": "["}, [[]])
         self.assertEqual(code, 1)
         self.assertIn("Package data unavailable", report)
-        self.assertIn("Open Renovate: none", report)
+        self.assertIn("Open update PRs: none", report)
         self.assertNotIn("missing [", report)
 
     def test_python_and_workflow_drift(self):
-        code, report = self.run_report({**FILES, audit.TESTS: '  python: ["3.14"]'}, [[]])
+        code, report = self.run_report(
+            {**FILES, audit.TESTS: 'jobs: {pytest: {strategy: {matrix: {python: ["3.14"]}}}}'}, [[]]
+        )
         self.assertEqual(code, 0)
         self.assertIn("Python differs", report)
         self.assertIn("[tests.yaml]", report)
@@ -167,8 +169,8 @@ class AuditTest(unittest.TestCase):
             "klaasnicolaas/python-easyenergy", "url/", files, FILES, "ref/", (">=3.13", 90, [], [])
         )
         self.assertFalse(partial)
-        self.assertIn("intentional stricter coverage", lines[1])
-        self.assertIn("local Python <4 cap", lines[1])
+        self.assertIn("intentional stricter coverage", str(lines))
+        self.assertIn("local Python <4 cap", str(lines))
 
     def test_missing_file_vs_unavailable_snapshot(self):
         code, report = self.run_report({audit.TESTS: FILES[audit.TESTS]}, [[]])
