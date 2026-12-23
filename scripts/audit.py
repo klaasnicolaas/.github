@@ -191,7 +191,11 @@ def compare(files, reference, url, template_url, findings=None, repo="", context
             differences.append(f"{label} [{name}]({template_url}{source})")
         else:
             candidates = variants(source, reference[source])
-            if files[path] in candidates:
+            local_policy = repo == "klaasnicolaas/python-spoolman" and name in (
+                "tests.yaml",
+                "release-drafter.yaml",
+            )
+            if files[path] in candidates and not local_policy:
                 continue
             if path.endswith((".yaml", ".yml", ".yamllint")):
                 if len(candidates) > 1:
