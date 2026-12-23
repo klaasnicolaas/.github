@@ -54,3 +54,7 @@ The initial release/label pilot is merged: central defaults #1, github-config #4
 New packages generated from the template need to be added to the central label target list. Other owners should configure their own central defaults and label synchronization. Workflows, licenses, tests and package metadata remain local.
 
 For historical context, see the [github-config inventory and migration plan](docs/github-config-migration.md).
+
+## Python package maintenance
+
+Run the [read-only audit](docs/maintenance-audit.md) to compare active packages with the template and check pending Renovate PRs. Track approved changes with [maintenance issues](docs/maintenance-issues.md).
