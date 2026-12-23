@@ -98,8 +98,34 @@ class ComparisonTest(unittest.TestCase):
         with: {token: example, fail_ci_if_error: true}
       - run: coverage combine"""
         local = ref.replace(", fail_ci_if_error: true", "")
-        self.assertFalse(self.compare(local, ref))
+        self.assertTrue(self.compare(ref, local))
+        self.assertFalse(self.compare(ref.replace("true", "false"), local))
         self.assertIn("scripts", self.compare(local.replace("combine", "report"), ref))
+
+    def test_spoolman_fork_guards(self):
+        for name, reference, indent in (
+            (
+                "release-drafter.yaml",
+                "jobs:\n  update_release_draft:\n    runs-on: ubuntu-latest",
+                "    ",
+            ),
+            (
+                "tests.yaml",
+                "jobs:\n  coverage:\n    steps:\n      - uses: codecov/codecov-action@v7",
+                "        ",
+            ),
+        ):
+            path = audit.WORKFLOWS + name
+            guarded = reference + "\n" + indent + "if: ${{ !github.event.repository.fork }}"
+
+            def check(text, repo="klaasnicolaas/python-spoolman"):
+                return audit.compare({path: text}, {path: reference}, "", "", repo=repo)
+
+            self.assertFalse(check(guarded))
+            self.assertTrue(check(reference))
+            self.assertTrue(check(guarded.replace("!", "")))
+            self.assertTrue(check(guarded, "other/client"))
+            self.assertTrue(check(guarded + "\npermissions: write-all"))
 
     def test_bot_update_only(self):
         pr = dict(user={"login": "github-actions[bot]"}, head={"ref": "chore/update-versions"})

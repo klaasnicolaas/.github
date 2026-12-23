@@ -150,9 +150,11 @@ def exceptions(doc, name, repo, notes):
                 options["text"] = "local release text"
                 notes.add("release text")
             if name == "tests.yaml" and job_id == "coverage" and uses == "codecov/codecov-action":
-                if "fail_ci_if_error" not in options:
-                    notes.add("optional Codecov upload")
-                    options["fail_ci_if_error"] = True
+                # The pinned action defaults to false. A strict upload is a policy change.
+                if options.get("fail_ci_if_error") in (False, "false"):
+                    del options["fail_ci_if_error"]
+                    if not options:
+                        del step["with"]
             if (
                 name == "tests.yaml"
                 and repo == "klaasnicolaas/python-gridnet"
@@ -208,6 +210,20 @@ def pin_direction(actual, expected):
     return results.pop() if len(results) == 1 else "unknown"
 
 
+FORK_GUARD = "${{ !github.event.repository.fork }}"
+
+
+def spoolman_defaults(name, template):
+    """Apply #544 only to the reference, so removing either condition remains visible."""
+    jobs = template.get("jobs", {})
+    if name == "release-drafter.yaml" and "update_release_draft" in jobs:
+        jobs["update_release_draft"].setdefault("if", FORK_GUARD)
+    if name == "tests.yaml":
+        for step in jobs.get("coverage", {}).get("steps", []):
+            if step.get("uses", "").startswith("codecov/codecov-action@"):
+                step.setdefault("if", FORK_GUARD)
+
+
 def compare_yaml(name, package, template, repo):
     a, b = parse(package), parse(template)
     notes = set()
@@ -215,6 +231,9 @@ def compare_yaml(name, package, template, repo):
         if name.endswith((".yaml", ".yml")):
             raise ValueError("Expected a YAML mapping")
         return (set() if a == b else {"configuration"}), notes
+    if repo == "klaasnicolaas/python-spoolman" and name in ("tests.yaml", "release-drafter.yaml"):
+        spoolman_defaults(name, b)
+        notes.add("Spoolman fork policy")
     for doc in (a, b):
         exceptions(doc, name, repo, notes)
     kinds = set()

@@ -29,7 +29,11 @@ Exit code **0** means the audit completed, including when it found differences. 
 - **Review** covers other configuration, script and dependency differences. Exact development pins and comparable action version tags can identify which side is behind. Treat ranges, different extras, SHA changes and ambiguous comparisons as unknown. Version comments are never used as proof of which commit is newer.
 - **Info** shows update PRs, additional read access and the known pytest verbosity difference. These stay visible without comment notifications.
 
-The manual report lists local context. Accepted variations include snapshot exclusions, the workflow YAML filter, optional Codecov upload failure policy, the testing environment, PyPI logging, Bluesky text and the inactive Scorecard PR condition. Step labels are ignored. Job names remain significant. Only the two reviewed wheel step fingerprints are equivalent for Gridnet. When either step changes, inspect its complete parsed contents before updating the fingerprint in `scripts/comparison.py`.
+The manual report lists local context. Accepted variations include snapshot exclusions, the workflow YAML filter, the testing environment, PyPI logging, Bluesky text and the inactive Scorecard PR condition. Step labels are ignored. Job names remain significant. Only the two reviewed wheel step fingerprints are equivalent for Gridnet. When either step changes, inspect its complete parsed contents before updating the fingerprint in `scripts/comparison.py`.
+
+Codecov upload errors are non-blocking. The pinned action defaults to false for `fail_ci_if_error`. An explicit false matches an omitted setting. An explicit true requires review. Tests, local thresholds and coverage processing remain separate checks.
+
+[Spoolman #544](https://github.com/klaasnicolaas/python-spoolman/pull/544) skips the Release Drafter job and Codecov upload on forks. The audit expects those two conditions only in Spoolman. Removing or changing a condition produces a finding.
 
 ## Verification
 
