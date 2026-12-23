@@ -27,7 +27,7 @@ Exit code **0** means the audit completed, including when it found differences. 
 
 - **High** flags missing required files, unavailable data, Python or coverage mismatches, trigger changes, action pin differences and permission changes other than extra read access. Review these first. A difference alone does not establish a defect.
 - **Review** covers other configuration, script and dependency differences. Exact development pins and comparable action version tags can identify which side is behind. Treat ranges, different extras, SHA changes and ambiguous comparisons as unknown. Version comments are never used as proof of which commit is newer.
-- **Info** shows update PRs, additional read access and the known pytest verbosity difference. These stay visible without comment notifications.
+- **Info** shows update PRs, the reviewed label and test read permissions and the known pytest verbosity difference. These stay visible without comment notifications.
 
 The manual report lists local context. Accepted variations include snapshot exclusions, the workflow YAML filter, the testing environment, PyPI logging, Bluesky text and the inactive Scorecard PR condition. Step labels are ignored. Job names remain significant.
 
@@ -58,7 +58,11 @@ The tests use in-memory archives and mocked CLI responses. Live data access uses
 
 [Dashboard #30](https://github.com/klaasnicolaas/.github/issues/30) is a persistent open issue. Its body is generated, including a hidden comparison snapshot. Use comments for discussion and subscribe to the issue for notifications. The first complete run establishes a silent baseline. The first migration from v1 to v2 also requires a complete read and creates a silent baseline. A failed migration leaves the previous issue intact. Subsequent runs comment only for new High or Review entries. Resolved findings appear for one run. The workflow never opens package PRs or applies changes.
 
-Expand a group to review the affected repositories. The comparison tracks each repository and file status, dev dependency name, Python support mismatch, coverage mismatch, unreviewed runtime bounds and open update PR number. A new difference category or direction changes the entry. Edits within an unchanged category do not cause repeated alerts. Local-only workflows, missing optional Codecov files and the documented exceptions above do not trigger alerts. A failed read retains the previous results for that repository and adds one availability warning. A template outage affects the whole comparison. Use the manual report for exact versions and commit links.
+The headline counts distinct problems. Expand each recommendation for links to affected files. A package can appear under multiple recommendations. The change summary counts affected repository and problem pairs. Compact pytest output is accepted and collapsed. Open template updates have their own section. When all checks are clear and no updates are pending, the dashboard says “Everything is up to date”.
+
+The two permission recommendations link to #43. They apply only to extra contents read access for label validation and actions read access for pytest or coverage. Other permission changes require attention. To track another public epic, add its number and short title to `EPICS` in `scripts/dashboard.py`. Remove older entries when they are no longer relevant. Progress comes from top-level checklist items in each issue at audit time. Private project data is never copied. If tracking is unavailable, the audit still reports package findings.
+
+Both snapshots are grouped before comparison. Removing an additional reason from an existing finding or changing pytest verbosity alone does not announce a new problem. The original snapshot remains available for the next run. Failed reads retain prior findings and add an availability warning. A template outage affects the whole comparison. Use the manual report for exact versions and commit links.
 
 ### Changing the inventory
 

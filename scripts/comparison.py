@@ -369,7 +369,12 @@ def compare_yaml(name, package, template, repo, *, has_spelling_file=True):
             and isinstance(right, dict)
             and right
             and a.get("permissions") == b.get("permissions")
-            and left.keys() > right.keys()
+            and (name, key, frozenset(left.keys() - right.keys()))
+            in {
+                ("tests.yaml", "pytest", frozenset({"actions"})),
+                ("tests.yaml", "coverage", frozenset({"actions"})),
+                ("pr-labels.yaml", "validate", frozenset({"contents"})),
+            }
             and left == {**right, **{k: "read" for k in left.keys() - right.keys()}}
         ):
             kinds.add("extra read access")

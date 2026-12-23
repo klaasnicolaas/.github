@@ -84,89 +84,228 @@ def previous(body):
     return data
 
 
-def section(title, rows):
-    groups = {}
+LABELS = "changed pr-labels.yaml extra read access"
+TESTS = "changed tests.yaml extra read access"
+VERBOSE = "changed tests.yaml verbosity"
+EPICS = {
+    43: "Reduce workflow permissions",
+    41: "Redesign the maintenance dashboard",
+    38: "Recognize reviewed workflow variants",
+}
+ROOT = "https://github.com/klaasnicolaas/.github"
+
+
+def tracking():
+    """Only print curated titles and numeric progress from public issues."""
+    result = {}
+    for number in EPICS:
+        try:
+            issue = json.loads(audit.get(f"repos/klaasnicolaas/.github/issues/{number}"))
+            checks = re.findall(r"^- \[([ xX])\]", issue["body"], re.M)
+            done = sum(x != " " for x in checks)
+            state = "Open"
+            if issue["state"] == "closed":
+                state = "Completed" if issue.get("state_reason") == "completed" else "Closed"
+            elif checks:
+                state = f"{done}/{len(checks)} complete"
+            result[number] = state
+        except audit.ERRORS:
+            result[number] = "Status unavailable"
+    return result
+
+
+def topics(values):
+    """Split independent findings before comparing runs, including older snapshots."""
+    result = set()
+    for value in values:
+        if value.startswith("changed "):
+            _, file, *reasons = value.split()
+            detail = " ".join(reasons)
+            for topic in (VERBOSE, TESTS, LABELS):
+                _, target, phrase = topic.split(" ", 2)
+                if file == target and phrase in detail:
+                    result.add(topic)
+                    detail = " ".join(detail.replace(phrase, "").split())
+            if not detail:
+                continue
+            value = f"changed {file} {detail}"
+        result.add(value)
+    return result
+
+
+def recommendation(label):
+    if label == LABELS:
+        return (
+            "PR labels",
+            "Remove `contents: read` from the label job. Keep `pull-requests: read`.",
+        )
+    if label == TESTS:
+        return (
+            "Test workflows",
+            "Remove redundant `actions: read` from test and coverage jobs. Keep `contents: read`.",
+        )
+    if label == UNKNOWN:
+        return label, "Check repository access and rerun the audit. Prior findings are retained."
+    if label.startswith("missing "):
+        return label, "Restore the required file from the template or document a local exception."
+    if label.startswith("dev "):
+        return audit.comparison.display(
+            label
+        ), "Compare dependency pins and update the outdated side."
+    if label.startswith("changed "):
+        return audit.comparison.display(
+            label
+        ), "Compare the linked file with the template and verify the change is intentional."
+    return label, {
+        "Python differs": "Check supported Python versions, the development pin and CI matrix.",
+        "coverage differs": "Check the coverage threshold against the template before changing it.",
+        "local runtime bounds": "Verify runtime constraints against the supported dependency versions.",
+    }.get(label, "Compare the affected package with the template.")
+
+
+def link(name, value):
+    repo = f"https://github.com/{audit.OWNER}/{name}"
+    if value.startswith("PR "):
+        return f"[{name} #{value[3:]}]({repo}/pull/{value[3:]})"
+    if value.startswith("changed "):
+        file = value.split()[1]
+        path = file if file in audit.CONFIG else audit.WORKFLOWS + file
+        repo += "/blob/HEAD/" + path
+    elif value != UNKNOWN and not value.startswith("missing "):
+        repo += "/blob/HEAD/pyproject.toml"
+    return f"[{name}]({repo})"
+
+
+def groups(rows):
+    result = {}
     for name, items in rows.items():
         for value in sorted(items):
-            key = "Open update PRs" if value.startswith("PR ") else value
-            repo = f"https://github.com/{audit.OWNER}/{name}"
-            if key != value:
-                link = f"[{name} #{value[3:]}]({repo}/pull/{value[3:]})"
-            elif value.startswith(("changed ", "missing ")):
-                file = value.split()[1]
-                path = file if file in audit.CONFIG else audit.WORKFLOWS + file
-                link = (
-                    f"[{name}]({repo}/blob/HEAD/{path})"
-                    if value.startswith("changed ")
-                    else f"[{name}]({repo})"
-                )
-            elif value == UNKNOWN:
-                link = f"[{name}]({repo})"
-            else:
-                link = f"[{name}]({repo}/blob/HEAD/pyproject.toml)"
-            level = audit.comparison.priority(value)
-            groups.setdefault((level, key), []).append(link)
-    if not groups:
+            key = "Template update PRs" if value.startswith("PR ") else value
+            result.setdefault(key, []).append(link(name, value))
+    return result
+
+
+def details(title, links):
+    return f"<details><summary>{title}</summary>\n\n" + ", ".join(links) + "\n\n</details>"
+
+
+def changes(title, entries):
+    if not entries:
         return ""
-    lines = [f"### {title}", ""]
-    for (level, label), links in sorted(
-        groups.items(), key=lambda item: (("High", "Review", "Info").index(item[0][0]), item[0][1])
-    ):
-        key = f"{level} · {audit.comparison.display(label)}"
-        if len(links) > 3:
-            lines.append(
-                f"<details><summary>{key} · {len(links)}</summary>\n\n"
-                + ", ".join(links)
-                + "\n\n</details>\n"
-            )
-        else:
-            lines.append(f"- **{key}** · " + ", ".join(links))
-    return "\n".join(lines)
+    lines = [f"### {title}"]
+    for key, links in sorted(entries.items()):
+        label, advice = recommendation(key)
+        lines.append(f"**{label}** · {advice}\n\n" + ", ".join(links))
+    return "\n\n".join(lines)
 
 
-def render(old, current, run):
-    new, existing, resolved, state = {}, {}, {}, {}
+def remaining(label, previous):
+    """Losing one reason for a finding is not a new problem in the same file."""
+    if not label.startswith("changed "):
+        return False
+    _, file, *reasons = label.split()
+    return any(
+        item.startswith(f"changed {file} ") and set(reasons) < set(item.split()[2:])
+        for item in previous
+    )
+
+
+def render(old, current, run, progress=None):
+    state, active, new, resolved = {}, {}, {}, {}
     for name, values in current.items():
         prior = set((old or {}).get(name, []))
-        # Never clear findings on failed reads. Recovery is visible on the next run.
         if values is None:
             values = prior | {UNKNOWN}
         if not all(re.fullmatch(r"[a-zA-Z0-9._ /-]+", value) for value in values):
             raise ValueError("Unsafe dashboard label")
         state[name] = sorted(values)
-        if old is None:
-            prior = values
-        new[name] = values - prior
-        existing[name] = values & prior
-        resolved[name] = prior - values
+        active[name] = topics(values)
+        before = topics(prior) if old is not None else active[name]
+        new[name] = {v for v in active[name] - before if not remaining(v, before)}
+        resolved[name] = {
+            v
+            for v in before - active[name]
+            if not any(remaining(item, {v}) for item in active[name])
+        }
+
     missing = sum(v is None for v in current.values())
-    levels = [audit.comparison.priority(label) for values in state.values() for label in values]
-    summary = " · ".join(f"{levels.count(level)} {level}" for level in ("High", "Review", "Info"))
-    intro = (
-        f"[Latest run]({run}) · {len(current) - 1} packages and the template · {missing} unavailable\n\n"
-        f"**{summary}**. Direction is unknown unless specified.\n\n"
-        "Mondays at 08:15 Amsterdam time. Differences are review hints. "
-        "Unavailable entries retain their last results. No package is changed.\n\n"
-        "[How to read this report](https://github.com/klaasnicolaas/.github/blob/main/docs/maintenance-audit.md)"
-    )
-    added = section("New", new)
-    alerts = section(
-        "New",
-        {
-            n: {v for v in values if audit.comparison.priority(v) != "Info"}
-            for n, values in new.items()
-        },
-    )
-    parts = [
-        intro,
-        added,
-        section("Existing", existing),
-        section("Resolved since last run", resolved),
-        MARKER + json.dumps(state, separators=(",", ":")) + " -->",
-    ]
-    body = "\n\n".join(filter(None, parts))
+    count = len(current) - int(TEMPLATE in current)
+    all_groups = groups(active)
+    accepted = all_groups.pop(VERBOSE, [])
+    pulls = all_groups.pop("Template update PRs", [])
+    added = groups(new)
+    cleared = groups(resolved)
+    for k in (added, cleared):
+        k.pop(VERBOSE, None)
+        k.pop("Template update PRs", None)
+    high = [k for k in all_groups if audit.comparison.priority(k) == "High"]
+    review = sorted(all_groups.keys() - set(high))
+    intro = f"[Latest run]({run}) · {count} packages and the template · {missing} unavailable · [Audit guide]({ROOT}/blob/main/docs/maintenance-audit.md)"
+    if all_groups:
+        headline = f"{len(high)} urgent issues · {len(review)} recommended improvements"
+    elif pulls:
+        headline = "Review pending template updates"
+    else:
+        headline = "Everything is up to date"
+    parts = [f"## {headline}", intro]
+    if missing:
+        parts.append("Some data is unavailable. Counts include the last known results.")
+    if old is None:
+        parts.append("Initial baseline recorded.")
+    elif added or cleared:
+        parts.append(
+            f"Since last run · {sum(map(len, added.values()))} new · {sum(map(len, cleared.values()))} resolved across repositories"
+        )
+    else:
+        parts.append("No changes requiring attention since the last run.")
+
+    for title, keys in (("Requires action", sorted(high)), ("Recommended improvements", review)):
+        if not keys:
+            continue
+        parts.append(f"### {title}")
+        for key in keys:
+            label, advice = recommendation(key)
+            links = all_groups[key]
+            tracked = ""
+            if key in (LABELS, TESTS) and progress and 43 in progress:
+                tracked = f" · [#43]({ROOT}/issues/43) · {progress[43]}"
+                if progress[43] in ("Completed", "Closed"):
+                    tracked += " · Recheck remaining access"
+            lines = [f"**{label}** · {len(links)} affected{tracked}", advice]
+            if key in added:
+                lines.append(details(f"New in {len(added[key])} repositories", added[key]))
+            lines.append(details("Affected repositories", links))
+            parts.append("\n\n".join(lines))
+    if cleared:
+        parts.append("### Resolved since last run")
+        for key, links in sorted(cleared.items()):
+            parts.append(details(f"{recommendation(key)[0]} · {len(links)}", links))
+    if progress:
+        for completed, title in ((False, "Open maintenance"), (True, "Recently completed")):
+            rows = [
+                f"- [{EPICS[n]} #{n}]({ROOT}/issues/{n}) · {status}"
+                for n, status in progress.items()
+                if (status == "Completed") == completed and status != "Closed"
+            ]
+            if rows:
+                parts.append(f"### {title}\n\n" + "\n".join(rows))
+    if pulls:
+        parts.append("### Template update PRs\n\n" + ", ".join(pulls))
+    if accepted:
+        parts.append(
+            details(
+                f"Accepted differences · compact pytest output in {len(accepted)} packages",
+                accepted,
+            )
+        )
+    parts.append(MARKER + json.dumps(state, separators=(",", ":")) + " -->")
+    body = "\n\n".join(parts)
     if len(body) > 65000:
         raise ValueError("Dashboard too large")
+    alerts = changes(
+        "New findings",
+        {key: links for key, links in added.items() if audit.comparison.priority(key) != "Info"},
+    )
     return body, alerts
 
 
@@ -205,7 +344,7 @@ def main():
         if any(values is None for values in current.values()):
             raise ValueError("Incomplete migration. Retaining previous dashboard.")
         old = None
-    body, added = render(old, current, run)
+    body, added = render(old, current, run, tracking())
     if not args.publish:
         print(body)
         return
