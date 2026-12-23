@@ -29,11 +29,20 @@ Exit code **0** means the audit completed, including when it found differences. 
 - **Review** covers other configuration, script and dependency differences. Exact development pins and comparable action version tags can identify which side is behind. Treat ranges, different extras, SHA changes and ambiguous comparisons as unknown. Version comments are never used as proof of which commit is newer.
 - **Info** shows update PRs, additional read access and the known pytest verbosity difference. These stay visible without comment notifications.
 
-The manual report lists local context. Accepted variations include snapshot exclusions, the workflow YAML filter, the testing environment, PyPI logging, Bluesky text and the inactive Scorecard PR condition. Step labels are ignored. Job names remain significant. Only the two reviewed wheel step fingerprints are equivalent for Gridnet. When either step changes, inspect its complete parsed contents before updating the fingerprint in `scripts/comparison.py`.
+The manual report lists local context. Accepted variations include snapshot exclusions, the workflow YAML filter, the testing environment, PyPI logging, Bluesky text and the inactive Scorecard PR condition. Step labels are ignored. Job names remain significant.
 
 Codecov upload errors are non-blocking. The pinned action defaults to false for `fail_ci_if_error`. An explicit false matches an omitted setting. An explicit true requires review. Tests, local thresholds and coverage processing remain separate checks.
 
 [Spoolman #544](https://github.com/klaasnicolaas/python-spoolman/pull/544) skips the Release Drafter job and Codecov upload on forks. The audit expects those two conditions only in Spoolman. Removing or changing a condition produces a finding.
+
+### Reviewed package variants
+
+The [review of 25 findings](https://github.com/klaasnicolaas/.github/issues/38) applies only to the named clients. The manual report describes the local choices. Permission differences and pytest verbosity keep their own priority.
+
+- The ten clients in `NO_SPELLING_FILE` omit the Codespell argument when the ignore file is absent. Adding a file without updating the hook or referencing an absent file triggers review.
+- Namur, ODP Amsterdam and Omnik Inverter can omit the separate Python installation immediately after an identical setup-uv step that selects Python. For release workflows this applies only to Namur and ODP Amsterdam.
+- NED.nl can use the short form of the AST and case-conflict commands. Omnik Inverter runs the hooks together with a specific skip list and also checks the lockfile. Its hook definitions are compared separately.
+- Eindhoven keeps `fail-fast: false`. Gridnet builds wheels across the matrix. Gridnet and EasyEnergy have distinct CLI checks. The audit compares fingerprints of the parsed standard and client wheel steps after removing display names. Review both scripts, their conditions and their environments before updating a fingerprint in `scripts/comparison.py`.
 
 ## Verification
 

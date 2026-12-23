@@ -94,7 +94,7 @@ def priority(label):
     return "Review"
 
 
-def exceptions(doc, name, repo, notes):
+def exceptions(doc, name, notes):
     """Normalize narrow, reviewed variations without ignoring an entire job."""
     if name == ".pre-commit-config.yaml":
         for source in doc.get("repos", []):
@@ -155,21 +155,141 @@ def exceptions(doc, name, repo, notes):
                     del options["fail_ci_if_error"]
                     if not options:
                         del step["with"]
-            if (
-                name == "tests.yaml"
-                and repo == "klaasnicolaas/python-gridnet"
-                and job_id == "pytest"
-            ):
-                # Only the reviewed pair of complete CLI and standard wheel steps match.
-                # A changed script, condition or environment must surface again.
-                digest = hashlib.sha256(json.dumps(step, sort_keys=True).encode()).hexdigest()
-                if digest in {
-                    "624b6575f209b391678e539e6049e984977d844b50e4d0ea47c3275ad4d5a6d6",
-                    "115eb188eab05eb4cb69d0f3ccc052c17f7212527b512c39486de71f4653978a",
-                }:
-                    step.clear()
-                    step["run"] = "reviewed wheel check"
-                    notes.add("Gridnet CLI wheel check")
+
+
+# Only the repositories reviewed in #38 use these local conventions.
+NO_SPELLING_FILE = {
+    "python-autarco",
+    "python-easyenergy",
+    "python-eindhoven",
+    "python-eiswarnung",
+    "python-gridnet",
+    "python-muenster",
+    "python-omnikinverter",
+    "python-p1monitor",
+    "python-powerfox",
+    "python-weerlive",
+}
+IMPLICIT_PYTHON = {"python-namur", "python-odp-amsterdam", "python-omnikinverter"}
+UV_JOBS = {
+    "linting.yaml": {"codespell", "ruff", "prek-hooks", "yamllint", "zizmor"},
+    "tests.yaml": {"pytest", "coverage"},
+    "typing.yaml": {"ty"},
+    "release.yaml": {"release"},
+}
+STANDARD_WHEEL = "624b6575f209b391678e539e6049e984977d844b50e4d0ea47c3275ad4d5a6d6"
+CLI_WHEELS = {
+    "python-gridnet": "115eb188eab05eb4cb69d0f3ccc052c17f7212527b512c39486de71f4653978a",
+    "python-easyenergy": "cde846fca5e5c461daf4de577474103d8ce1788bbcbf56d1ac6e849a00cb404c",
+}
+OMNIK_HOOKS = (
+    "check-ast",
+    "check-case-conflict",
+    "check-docstring-first",
+    "check-executables-have-shebangs",
+    "check-json",
+    "check-merge-conflict",
+    "check-symlinks",
+    "check-toml",
+    "check-xml",
+    "check-yaml",
+    "detect-private-key",
+    "end-of-file-fixer",
+    "trailing-whitespace",
+)
+
+
+def implicit_python(actual, expected, notes):
+    """Allow just the redundant install between setup-uv and the next step."""
+    for i, step in enumerate(expected):
+        if i == 0 or i >= len(actual) or step != {"run": "uv python install"}:
+            continue
+        setup = expected[i - 1]
+        if (
+            actual[i - 1] == setup
+            and setup.get("uses", "").startswith("astral-sh/setup-uv@")
+            and setup.get("with", {}).get("python-version")
+            in ("${{ matrix.python }}", "${{ env.DEFAULT_PYTHON }}")
+            and actual[i] != step
+        ):
+            expected.pop(i)
+            notes.add("Python selected by setup-uv")
+            return
+
+
+def prek_steps(package, actual, expected, notes):
+    if package == "python-nednl":
+        for step in actual:
+            for hook in ("check-ast", "check-case-conflict"):
+                if step == {"run": f"uv run prek {hook} --all-files"}:
+                    step["run"] = f"uv run prek run {hook} --all-files"
+                    notes.add("short prek syntax")
+    if package == "python-omnikinverter":
+        combined = {
+            "env": {
+                "SKIP": "codespell,no-commit-to-branch,pytest,ruff-check,ruff-format,ty,yamllint,zizmor"
+            },
+            "run": "uv run prek run --all-files --show-diff-on-failure",
+        }
+        individual = [{"run": f"uv run prek run {hook} --all-files"} for hook in OMNIK_HOOKS]
+        if expected[-len(individual) :] == individual:
+            expected[-len(individual) :] = [combined]
+            notes.add("expected combined prek hooks")
+
+
+def wheel_steps(package, actual, expected, notes):
+    # Compare complete parsed steps after removing display names. If a reviewed
+    # script disappears, restoring the template alone must not pass silently.
+    def digest(step):
+        return hashlib.sha256(json.dumps(step, sort_keys=True).encode()).hexdigest()
+
+    for i, step in enumerate(expected):
+        if digest(step) != STANDARD_WHEEL:
+            continue
+        if i == 0 or i >= len(actual) or digest(actual[i]) != CLI_WHEELS[package]:
+            return False
+        expected[i] = actual[i]
+        if package == "python-gridnet" and expected[i - 1] == {
+            "run": "uv build --no-sources",
+            "if": "matrix.python == env.DEFAULT_PYTHON",
+        }:
+            del expected[i - 1]["if"]
+        notes.add("CLI wheel check")
+        return True
+    return False
+
+
+def reviewed_variants(name, repo, a, b, notes, kinds, has_spelling_file):
+    owner, _, package = repo.partition("/")
+    if owner != "klaasnicolaas":
+        return
+    if name == ".pre-commit-config.yaml" and package in NO_SPELLING_FILE and not has_spelling_file:
+        for source in b.get("repos", []):
+            for hook in source.get("hooks", []):
+                if hook.get("id") == "codespell" and hook.get("args") == [
+                    "--ignore-words=.codespell-ignore"
+                ]:
+                    del hook["args"]
+                    notes.add("no local Codespell ignore file")
+    for key, job in a.get("jobs", {}).items():
+        other = b.get("jobs", {}).get(key)
+        if not isinstance(other, dict):
+            continue
+        actual, expected = job.get("steps", []), other.get("steps", [])
+        if (
+            package in IMPLICIT_PYTHON
+            and key in UV_JOBS.get(name, ())
+            and (name != "release.yaml" or package != "python-omnikinverter")
+        ):
+            implicit_python(actual, expected, notes)
+        if name == "linting.yaml" and key == "prek-hooks":
+            prek_steps(package, actual, expected, notes)
+        if name == "tests.yaml" and key == "pytest":
+            if package == "python-eindhoven" and "strategy" in other:
+                other["strategy"].setdefault("fail-fast", False)
+                notes.add("expected complete test matrix")
+            if package in CLI_WHEELS and not wheel_steps(package, actual, expected, notes):
+                kinds.add("scripts")
 
 
 def differences(a, b, path=()):
@@ -224,7 +344,7 @@ def spoolman_defaults(name, template):
                 step.setdefault("if", FORK_GUARD)
 
 
-def compare_yaml(name, package, template, repo):
+def compare_yaml(name, package, template, repo, *, has_spelling_file=True):
     a, b = parse(package), parse(template)
     notes = set()
     if not isinstance(a, dict) or not isinstance(b, dict):
@@ -235,8 +355,9 @@ def compare_yaml(name, package, template, repo):
         spoolman_defaults(name, b)
         notes.add("Spoolman fork policy")
     for doc in (a, b):
-        exceptions(doc, name, repo, notes)
+        exceptions(doc, name, notes)
     kinds = set()
+    reviewed_variants(name, repo, a, b, notes, kinds, has_spelling_file)
     for key, job in a.get("jobs", {}).items():
         other = b.get("jobs", {}).get(key)
         if not isinstance(job, dict) or not isinstance(other, dict):

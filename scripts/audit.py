@@ -86,6 +86,9 @@ def snapshot(repo):
         for entry in archive:
             path = entry.name.partition("/")[2]
             relative = path.removeprefix(prefix)
+            if path == prefix + ".codespell-ignore" and entry.isfile():
+                files[relative] = ""  # Only presence matters.
+                continue
             if entry.isfile() and (
                 path == "versions.json"
                 or (
@@ -191,11 +194,14 @@ def compare(files, reference, url, template_url, findings=None, repo="", context
             differences.append(f"{label} [{name}]({template_url}{source})")
         else:
             candidates = variants(source, reference[source])
-            local_policy = repo == "klaasnicolaas/python-spoolman" and name in (
+            # Some clients deliberately require more than the template. Even a
+            # byte-for-byte match can mean that a local safeguard was removed.
+            if files[path] in candidates and name not in (
                 "tests.yaml",
+                "linting.yaml",
                 "release-drafter.yaml",
-            )
-            if files[path] in candidates and not local_policy:
+                ".pre-commit-config.yaml",
+            ):
                 continue
             if path.endswith((".yaml", ".yml", ".yamllint")):
                 if len(candidates) > 1:
@@ -206,7 +212,13 @@ def compare(files, reference, url, template_url, findings=None, repo="", context
                         if ("bluesky" in comparison.parse(c)["jobs"]) == has_bluesky
                     }
                 (candidate,) = candidates
-                kinds, notes = comparison.compare_yaml(name, files[path], candidate, repo)
+                kinds, notes = comparison.compare_yaml(
+                    name,
+                    files[path],
+                    candidate,
+                    repo,
+                    has_spelling_file=".codespell-ignore" in files,
+                )
                 if context is not None:
                     context.extend(sorted(notes))
                 if not kinds:
