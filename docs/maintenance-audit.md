@@ -27,3 +27,22 @@ python3 -m unittest discover -s scripts/tests -v
 ```
 
 The tests use in-memory archives and mocked CLI responses. Live data access uses only the project item list and REST GET requests for commit metadata, source archives and open PRs. Archives are read in memory. The audit never checks out code, runs Copier tasks, edits issues or updates project cards. Handle any approved follow-up separately through the [maintenance issue workflow](maintenance-issues.md).
+
+## Weekly dashboard
+
+[Python package audit](https://github.com/klaasnicolaas/.github/actions/workflows/maintenance-audit.yaml) runs Mondays at 08:15 Europe/Amsterdam. Use **Run workflow** on main for an extra check. Preview locally with `python3 -m scripts.dashboard`. The workflow uses the built-in repository token with contents read and issues write. No package write access, private project token or label sync credential is needed.
+
+[Dashboard #30](https://github.com/klaasnicolaas/.github/issues/30) is a persistent open issue. Its body is generated, including a hidden comparison snapshot. Use comments for discussion and subscribe to the issue for notifications. The first complete run establishes a silent baseline. Later runs add one comment only when new findings appear. Resolved findings appear for one run. The workflow never opens package PRs or applies changes.
+
+Expand a group to review the affected repositories. The comparison tracks each repository and file status, dev dependency name, Python support mismatch, coverage mismatch, unreviewed runtime bounds and open Renovate PR number. Further edits to an already different file or dependency do not cause repeated alerts. Local-only workflows, missing optional Codecov files and the documented exceptions above do not trigger alerts. A failed read retains the previous results for that repository and adds one availability warning. A template outage affects the whole comparison. Use the manual report for exact versions and commit links.
+
+### Changing the inventory
+
+Scheduled runs use [a reviewed list of public packages](../scripts/packages.txt). Refresh it locally after adding or retiring packages in Project 3. The export validates public visibility and archive status. Review the diff before replacing the list and include the change in a PR.
+
+```sh
+python3 -m scripts.dashboard --inventory > /tmp/maintenance-packages.txt
+diff -u scripts/packages.txt /tmp/maintenance-packages.txt
+```
+
+Removed packages drop out of the report. Removal is not counted as a fix.

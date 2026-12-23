@@ -88,18 +88,19 @@ def snapshot(repo):
     return f"https://github.com/{repo}/blob/{sha}/{prefix}", files
 
 
-def renovate(repo):
+def renovate_pulls(repo):
     pages = json.loads(get(f"repos/{repo}/pulls?state=open&per_page=100", "--paginate", "--slurp"))
-    return (
-        ", ".join(
-            f"[#{p['number']}]({p['html_url']})"
-            for page in pages
-            for p in page
-            if p["user"]["login"] in ("renovate[bot]", "renovate", "renovate-bot")
-            or p["head"]["ref"].startswith("renovate/")
-        )
-        or "none"
-    )
+    return [
+        p
+        for page in pages
+        for p in page
+        if (p.get("user") or {}).get("login") in ("renovate[bot]", "renovate", "renovate-bot")
+        or p["head"]["ref"].startswith("renovate/")
+    ]
+
+
+def renovate(repo):
+    return ", ".join(f"[#{p['number']}]({p['html_url']})" for p in renovate_pulls(repo)) or "none"
 
 
 def matrix(files):
@@ -141,7 +142,7 @@ def variants(path, source):
     }
 
 
-def compare(files, reference, url, template_url):
+def compare(files, reference, url, template_url, findings=None):
     differences = []
     paths = set(CONFIG) | {
         k.removesuffix(".j2") for k in files.keys() | reference.keys() if k.startswith(WORKFLOWS)
@@ -156,8 +157,12 @@ def compare(files, reference, url, template_url):
         link = f"[template]({template_url}{source})"
         if path not in files:
             label = "optional" if path == "codecov.yml" else "missing"
+            if findings is not None and label == "missing":
+                findings.add("missing " + name)
             differences.append(f"{label} [{name}]({template_url}{source})")
         elif files[path] not in variants(source, reference[source]):
+            if findings is not None:
+                findings.add("changed " + name)
             differences.append(f"[{name}]({url}{path}) ({link})")
     return differences
 
@@ -175,7 +180,7 @@ def normalized(values):
     return {requirement(v) for v in values}
 
 
-def describe(repo, url, files, reference, template_url, defaults):
+def describe(repo, url, files, reference, template_url, defaults, findings=None):
     required, threshold, runtime, dev = defaults
     if "pyproject.toml" not in files:
         return ["Missing pyproject.toml", *compare(files, reference, url, template_url)], True
@@ -220,7 +225,11 @@ def describe(repo, url, files, reference, template_url, defaults):
         else:
             notes.append("local runtime bounds")
     extra = [f"{k}: {', '.join(v)}" for k, v in groups.items()]
-    changes = compare(files, reference, url, template_url)
+    changes = compare(files, reference, url, template_url, findings)
+    if findings is not None:
+        findings.update(set(notes) & {"Python differs", "coverage differs", "local runtime bounds"})
+        for value in normalized(dev) - normalized(tools):
+            findings.add("dev " + re.match(r"[a-z0-9.-]+", value)[0])
     return [
         f"[Python]({url}pyproject.toml) {py}, [pin]({url}.python-version) {pin or 'missing'}, "
         f"[CI]({url}{TESTS}) {', '.join(versions or []) or 'unavailable'}, coverage {gate}%",
