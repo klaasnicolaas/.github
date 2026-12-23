@@ -48,5 +48,6 @@ The `Maintenance tooling` CI job runs these tests on every pull request and push
 Run the same tests locally:
 
 ```sh
+python -m pip install --require-hashes -r scripts/requirements-audit.txt
 python -m unittest discover -s scripts/tests -v
 ```

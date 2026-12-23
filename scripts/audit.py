@@ -10,6 +10,11 @@ import tarfile
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 
+if __package__:
+    from . import comparison
+else:
+    import comparison
+
 OWNER = "klaasnicolaas"
 TEMPLATE = f"{OWNER}/pypackage-template"
 PROJECT = f"https://github.com/users/{OWNER}/projects/3"
@@ -23,7 +28,16 @@ CONFIG = (
     ".yamllint",
     "codecov.yml",
 )
-ERRORS = (OSError, subprocess.SubprocessError, tarfile.TarError, ValueError, KeyError, TypeError)
+ERRORS = (
+    OSError,
+    subprocess.SubprocessError,
+    tarfile.TarError,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    RecursionError,
+)
 
 
 def get(path, *args):
@@ -82,33 +96,48 @@ def snapshot(repo):
                     )
                 )
             ):
-                files[relative] = archive.extractfile(entry).read().decode().strip()
+                text = archive.extractfile(entry).read().decode()
+                files[relative] = (
+                    text if relative.endswith((".yaml", ".yml", ".j2")) else text.strip()
+                )
     if not files:
         raise ValueError("Empty snapshot")
     return f"https://github.com/{repo}/blob/{sha}/{prefix}", files
 
 
-def renovate_pulls(repo):
+def update_pull(p):
+    author = (p.get("user") or {}).get("login")
+    branch = p["head"]["ref"]
+    if author in (
+        "renovate[bot]",
+        "renovate",
+        "renovate-bot",
+        "dependabot[bot]",
+    ) or branch.startswith(("renovate/", "dependabot/")):
+        return True
+    return author in ("github-actions[bot]", "github-actions") and (
+        branch.startswith(("chore/update-versions", "update-dependencies"))
+        or bool(re.search(r"(?i)update (versions\.json|dependencies)", p.get("title", "")))
+    )
+
+
+def update_pulls(repo):
     pages = json.loads(get(f"repos/{repo}/pulls?state=open&per_page=100", "--paginate", "--slurp"))
-    return [
-        p
-        for page in pages
-        for p in page
-        if (p.get("user") or {}).get("login") in ("renovate[bot]", "renovate", "renovate-bot")
-        or p["head"]["ref"].startswith("renovate/")
-    ]
+    return [p for page in pages for p in page if update_pull(p)]
 
 
-def renovate(repo):
-    return ", ".join(f"[#{p['number']}]({p['html_url']})" for p in renovate_pulls(repo)) or "none"
+def updates(repo):
+    return ", ".join(f"[#{p['number']}]({p['html_url']})" for p in update_pulls(repo)) or "none"
 
 
 def matrix(files):
-    line = re.search(r"^ *python: *(\[.*\])", files.get(TESTS, ""), re.M)
-    if not line:
-        return None
-    values = tomllib.loads("versions=" + line[1])["versions"]
-    return values if all(isinstance(v, str) for v in values) else None
+    doc = comparison.parse(files.get(TESTS, "")) or {}
+    values = (
+        doc.get("jobs", {}).get("pytest", {}).get("strategy", {}).get("matrix", {}).get("python")
+    )
+    if isinstance(values, list) and all(isinstance(v, str) for v in values):
+        return values
+    return None
 
 
 def baseline(files):
@@ -142,7 +171,7 @@ def variants(path, source):
     }
 
 
-def compare(files, reference, url, template_url, findings=None):
+def compare(files, reference, url, template_url, findings=None, repo="", context=None):
     differences = []
     paths = set(CONFIG) | {
         k.removesuffix(".j2") for k in files.keys() | reference.keys() if k.startswith(WORKFLOWS)
@@ -160,9 +189,29 @@ def compare(files, reference, url, template_url, findings=None):
             if findings is not None and label == "missing":
                 findings.add("missing " + name)
             differences.append(f"{label} [{name}]({template_url}{source})")
-        elif files[path] not in variants(source, reference[source]):
+        else:
+            candidates = variants(source, reference[source])
+            if files[path] in candidates:
+                continue
+            if path.endswith((".yaml", ".yml", ".yamllint")):
+                if len(candidates) > 1:
+                    has_bluesky = "bluesky" in comparison.parse(files[path])["jobs"]
+                    candidates = {
+                        c
+                        for c in candidates
+                        if ("bluesky" in comparison.parse(c)["jobs"]) == has_bluesky
+                    }
+                (candidate,) = candidates
+                kinds, notes = comparison.compare_yaml(name, files[path], candidate, repo)
+                if context is not None:
+                    context.extend(sorted(notes))
+                if not kinds:
+                    continue
+            else:
+                kinds = {"configuration"}
+            reason = " ".join(sorted(kinds))
             if findings is not None:
-                findings.add("changed " + name)
+                findings.add(f"changed {name} {reason}")
             differences.append(f"[{name}]({url}{path}) ({link})")
     return differences
 
@@ -207,8 +256,6 @@ def describe(repo, url, files, reference, template_url, defaults, findings=None)
     if gate != threshold:
         stronger = energy and gate == 95 and gate > threshold
         notes.append("intentional stricter coverage" if stronger else "coverage differs")
-    if repo == OWNER + "/python-gridnet" and "CLI extra" in files.get(TESTS, ""):
-        notes.append("local CLI wheel tests")
     if normalized(runtime) - normalized(deps):
         reviewed = (
             {"aiohttp>=3.13.5,<4.0.0", "yarl>=1.23.0,<2.0.0"}
@@ -225,15 +272,19 @@ def describe(repo, url, files, reference, template_url, defaults, findings=None)
         else:
             notes.append("local runtime bounds")
     extra = [f"{k}: {', '.join(v)}" for k, v in groups.items()]
-    changes = compare(files, reference, url, template_url, findings)
-    if findings is not None:
-        findings.update(set(notes) & {"Python differs", "coverage differs", "local runtime bounds"})
-        for value in normalized(dev) - normalized(tools):
-            findings.add("dev " + re.match(r"[a-z0-9.-]+", value)[0])
+    if findings is None:
+        findings = set()
+    changes = compare(files, reference, url, template_url, findings, repo, notes)
+    findings.update(set(notes) & {"Python differs", "coverage differs", "local runtime bounds"})
+    findings.update(comparison.dev_drift(tools, dev))
     return [
+        "Priorities: "
+        + ", ".join(f"{comparison.priority(v)} · {comparison.display(v)}" for v in sorted(findings))
+        if findings
+        else "",
         f"[Python]({url}pyproject.toml) {py}, [pin]({url}.python-version) {pin or 'missing'}, "
         f"[CI]({url}{TESTS}) {', '.join(versions or []) or 'unavailable'}, coverage {gate}%",
-        "Context: " + ", ".join(notes) if notes else "",
+        "Context: " + ", ".join(dict.fromkeys(notes)) if notes else "",
         "Runtime: " + ", ".join(deps + extra or ["none"]),
         "Dev only here: " + ", ".join(sorted(normalized(tools) - normalized(dev)) or ["none"]),
         "Dev only in template: "
@@ -261,14 +312,14 @@ def main():
     print(f"[Runtime]({url.removesuffix('template/')}versions.json) {', '.join(deps)}  ")
     print("Dev: " + ", ".join(dev))
     print(
-        "\nFile differences are review hints. Local choices and optional files can be intentional."
+        "\nHigh and Review show differences. Direction is unknown unless specified. Local choices are context."
     )
 
     partial = False
     try:
-        print("Open template Renovate: " + renovate(TEMPLATE))
+        print("Open template update PRs: " + updates(TEMPLATE))
     except ERRORS:
-        print("Open template Renovate: unavailable")
+        print("Open template update PRs: unavailable")
         partial = True
 
     def audit(repo):
@@ -280,14 +331,14 @@ def main():
             lines = [f"Package data unavailable ({type(error).__name__})"]
             incomplete = True
         try:
-            prs = renovate(repo)
+            prs = updates(repo)
         except ERRORS:
             prs = "unavailable"
             incomplete = True
         return [
             f"\n## [{repo}](https://github.com/{repo})\n",
             *lines,
-            "Open Renovate: " + prs,
+            "Open update PRs: " + prs,
         ], incomplete
 
     with ThreadPoolExecutor(max_workers=4) as pool:

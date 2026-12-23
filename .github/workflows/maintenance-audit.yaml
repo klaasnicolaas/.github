@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.15.0"
+      - name: Install audit dependencies
+        run: python -m pip install --require-hashes -r scripts/requirements-audit.txt
       - name: Compare public packages and update issue 30
         env:
           GH_TOKEN: ${{ github.token }}

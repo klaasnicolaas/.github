@@ -12,7 +12,8 @@ from scripts import audit
 
 LIST = Path(__file__).with_name("packages.txt")
 ISSUE = "repos/klaasnicolaas/.github/issues/30"
-MARKER = "<!-- package-audit:v1 "
+LEGACY = "<!-- package-audit:v1 "
+MARKER = "<!-- package-audit:v2 "
 TEMPLATE = audit.TEMPLATE.split("/")[1]
 UNKNOWN = "data unavailable"
 
@@ -60,7 +61,7 @@ def collect(names):
                 _, partial = audit.describe(repo, link, files, reference, url, defaults, findings)
                 if partial:
                     return None
-            findings.update(f"PR {int(p['number'])}" for p in audit.renovate_pulls(repo))
+            findings.update(f"PR {int(p['number'])}" for p in audit.update_pulls(repo))
         except audit.ERRORS:
             return None
         return findings
@@ -70,9 +71,10 @@ def collect(names):
 
 
 def previous(body):
-    if not body.endswith(" -->") or body.count(MARKER) != 1:
+    marker = LEGACY if LEGACY in body else MARKER
+    if not body.endswith(" -->") or body.count(LEGACY) + body.count(MARKER) != 1:
         raise ValueError("Dashboard marker missing or ambiguous")
-    data = json.loads(body.split(MARKER)[1][:-4])
+    data = json.loads(body.split(marker)[1][:-4])
     if data is not None:
         for items in data.values():
             if not isinstance(items, list) or not all(
@@ -86,12 +88,12 @@ def section(title, rows):
     groups = {}
     for name, items in rows.items():
         for value in sorted(items):
-            key = "Open Renovate PRs" if value.startswith("PR ") else value
+            key = "Open update PRs" if value.startswith("PR ") else value
             repo = f"https://github.com/{audit.OWNER}/{name}"
             if key != value:
                 link = f"[{name} #{value[3:]}]({repo}/pull/{value[3:]})"
             elif value.startswith(("changed ", "missing ")):
-                file = value.split(" ", 1)[1]
+                file = value.split()[1]
                 path = file if file in audit.CONFIG else audit.WORKFLOWS + file
                 link = (
                     f"[{name}]({repo}/blob/HEAD/{path})"
@@ -102,11 +104,15 @@ def section(title, rows):
                 link = f"[{name}]({repo})"
             else:
                 link = f"[{name}]({repo}/blob/HEAD/pyproject.toml)"
-            groups.setdefault(key, []).append(link)
+            level = audit.comparison.priority(value)
+            groups.setdefault((level, key), []).append(link)
     if not groups:
         return ""
     lines = [f"### {title}", ""]
-    for key, links in sorted(groups.items()):
+    for (level, label), links in sorted(
+        groups.items(), key=lambda item: (("High", "Review", "Info").index(item[0][0]), item[0][1])
+    ):
+        key = f"{level} · {audit.comparison.display(label)}"
         if len(links) > 3:
             lines.append(
                 f"<details><summary>{key} · {len(links)}</summary>\n\n"
@@ -134,13 +140,23 @@ def render(old, current, run):
         existing[name] = values & prior
         resolved[name] = prior - values
     missing = sum(v is None for v in current.values())
+    levels = [audit.comparison.priority(label) for values in state.values() for label in values]
+    summary = " · ".join(f"{levels.count(level)} {level}" for level in ("High", "Review", "Info"))
     intro = (
         f"[Latest run]({run}) · {len(current) - 1} packages and the template · {missing} unavailable\n\n"
+        f"**{summary}**. Direction is unknown unless specified.\n\n"
         "Mondays at 08:15 Amsterdam time. Differences are review hints. "
         "Unavailable entries retain their last results. No package is changed.\n\n"
         "[How to read this report](https://github.com/klaasnicolaas/.github/blob/main/docs/maintenance-audit.md)"
     )
     added = section("New", new)
+    alerts = section(
+        "New",
+        {
+            n: {v for v in values if audit.comparison.priority(v) != "Info"}
+            for n, values in new.items()
+        },
+    )
     parts = [
         intro,
         added,
@@ -151,7 +167,7 @@ def render(old, current, run):
     body = "\n\n".join(filter(None, parts))
     if len(body) > 65000:
         raise ValueError("Dashboard too large")
-    return body, added
+    return body, alerts
 
 
 def write(method, path, body):
@@ -184,6 +200,11 @@ def main():
     run = "https://github.com/klaasnicolaas/.github/actions/runs/" + os.getenv(
         "GITHUB_RUN_ID", "preview"
     )
+    # Do not publish a partial migration or announce reclassified v1 labels as new.
+    if LEGACY in issue["body"]:
+        if any(values is None for values in current.values()):
+            raise ValueError("Incomplete migration. Retaining previous dashboard.")
+        old = None
     body, added = render(old, current, run)
     if not args.publish:
         print(body)

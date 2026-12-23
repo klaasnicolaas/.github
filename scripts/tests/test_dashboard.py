@@ -9,12 +9,18 @@ class DashboardTest(unittest.TestCase):
     def test_baseline_then_delta(self):
         first, alert = d.render(None, {"client": {"dev ty", "dev ruff"}}, "run")
         self.assertFalse(alert)
-        second, alert = d.render(d.previous(first), {"client": {"dev ty", "PR 42"}}, "run")
-        self.assertIn("client/pull/42", alert)
+        second, alert = d.render(
+            d.previous(first), {"client": {"dev ty", "PR 42", "missing tests.yaml"}}, "run"
+        )
+        self.assertIn("client/pull/42", second)
+        self.assertNotIn("client/pull/42", alert)
+        self.assertIn("missing tests.yaml", alert)
         self.assertNotIn("dev", alert)
         self.assertIn("Existing", second)
         self.assertIn("Resolved since last run", second)
-        third, alert = d.render(d.previous(second), {"client": {"dev ty", "PR 42"}}, "run")
+        third, alert = d.render(
+            d.previous(second), {"client": {"dev ty", "PR 42", "missing tests.yaml"}}, "run"
+        )
         self.assertFalse(alert)
         self.assertNotIn("Resolved", third)
 
@@ -54,7 +60,7 @@ class DashboardTest(unittest.TestCase):
             self.assertEqual(write.call_count, 1)
             issue["body"] = write.call_args.args[2]
             get.return_value = json.dumps(issue)
-            collect.return_value = {"client": {"PR 1"}}
+            collect.return_value = {"client": {"missing tests.yaml"}}
             write.reset_mock()
             d.main()
             self.assertEqual(
