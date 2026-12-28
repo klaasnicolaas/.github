@@ -2,6 +2,7 @@ python-antwerpen
 python-arnhem
 python-autarco
 python-brussel
+python-dortmund
 python-dresden
 python-dusseldorf
 python-easyenergy
