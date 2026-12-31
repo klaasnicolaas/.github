@@ -72,11 +72,19 @@ Both snapshots are grouped before comparison. Removing an additional reason from
 
 ### Changing the inventory
 
+For a new package, first check [PyFleet’s inventory criteria](https://github.com/klaasnicolaas/python-maintenance/blob/main/README.md#inventory-review). Verify that the repository belongs to `klaasnicolaas`, is public and active, and is neither a fork nor a template. Inspect the root `pyproject.toml` for the matching distribution name and build backend without running package code.
+
+Confirm that [Project 3](https://github.com/users/klaasnicolaas/projects/3) has an item with Item Kind `Repository`, Lifecycle `Active` and Repository Name `klaasnicolaas/python-example` (substitute the actual name).
+
 Scheduled runs use [a reviewed list of public packages](../scripts/packages.txt). Refresh it locally after adding or retiring packages in Project 3. The export validates public visibility and archive status. Review the diff before replacing the list and include the change in a PR.
 
 ```sh
 python3 -m scripts.dashboard --inventory > /tmp/maintenance-packages.txt
 diff -u scripts/packages.txt /tmp/maintenance-packages.txt
 ```
+
+Pin the GitHub node ID in [PyFleet’s repository_ids.json](https://github.com/klaasnicolaas/python-maintenance/blob/main/repository_ids.json) under the exact name from `scripts/packages.txt`. Obtain it with `gh repo view klaasnicolaas/python-example --json id --jq .id`. A missing ID leaves the package **Unverified** and excluded from collection. Investigate any ID mismatch before replacing an entry.
+
+Compare the proposed files for identical, alphabetically sorted names and unique names and IDs. Run `python3 -m unittest test_discovery` in `python-maintenance`. Link the two PRs when both files change. After both changes merge and PyFleet refreshes successfully, verify that Packages lists the package and Inventory review no longer flags it.
 
 Removed packages drop out of the report. Removal is not counted as a fix.
